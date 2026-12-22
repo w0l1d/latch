@@ -9,6 +9,7 @@ import '../../shared/widgets/latch_button.dart';
 import '../../shared/widgets/latch_alert.dart';
 import '../../shared/error_messages.dart';
 import '../../core/app_crypto.dart';
+import '../../core/background_job.dart';
 import '../../core/output_plan.dart';
 import '../../core/save_folder_prompt.dart';
 
@@ -33,12 +34,41 @@ class _DecryptProgressScreenState extends State<DecryptProgressScreen> {
   final _results = <BatchResult>[];
   int _doneCount = 0;
   bool _reported = false;
+  bool _jobStarted = false;
+  bool _jobStopped = false;
   OutputPlan? _plan;
 
   @override
   void initState() {
     super.initState();
     _start();
+  }
+
+  void _startJob() {
+    _jobStarted = true;
+    BackgroundJob.start(
+      title: 'Unlocking files',
+      text: '0 of ${widget.files.length}',
+    );
+  }
+
+  void _updateJob(String text, {int? percent}) {
+    if (!_jobStarted || _jobStopped) return;
+    BackgroundJob.update(
+      title: 'Unlocking files',
+      text: text,
+      percent: percent,
+    );
+  }
+
+  void _stopJob({String? finishedTitle, String? finishedText}) {
+    if (_jobStopped) return;
+    _jobStopped = true;
+    if (!_jobStarted) return;
+    BackgroundJob.stop(
+      finishedTitle: finishedTitle,
+      finishedText: finishedText,
+    );
   }
 
   void _start() {
@@ -107,6 +137,7 @@ class _DecryptProgressScreenState extends State<DecryptProgressScreen> {
       return;
     }
     if (!mounted) return;
+    _startJob();
     _sub =
         AppCrypto.decryptFiles(
           widget.files,
@@ -130,6 +161,10 @@ class _DecryptProgressScreenState extends State<DecryptProgressScreen> {
           (prog) {
             if (!mounted || _cancelled) return;
             setState(() => _progress = prog);
+            _updateJob(
+              '${_doneCount.clamp(0, widget.files.length)} of ${widget.files.length}',
+              percent: (prog * 100).round(),
+            );
             if (_doneCount >= widget.files.length && !_reported) {
               _reported = true;
               _onDone();
@@ -177,6 +212,12 @@ class _DecryptProgressScreenState extends State<DecryptProgressScreen> {
         _showError('Decryption failed', userMessageForError('$e'));
         return;
       }
+      _stopJob(
+        finishedTitle: 'Unlocking finished',
+        finishedText: bad == 0
+            ? '$ok file${ok == 1 ? '' : 's'} unlocked'
+            : '$ok unlocked · $bad failed',
+      );
       if (!mounted) return;
       if (bad > 0) {
         _showPartialSuccess(ok, bad, outputs);
@@ -185,6 +226,10 @@ class _DecryptProgressScreenState extends State<DecryptProgressScreen> {
       context.pushReplacement('/decrypt/success', extra: outputs);
     } else {
       // All failed — pick the first error and show the right dialog.
+      _stopJob(
+        finishedTitle: 'Unlocking failed',
+        finishedText: 'Open Latch to see what happened.',
+      );
       final first = _results.firstWhere((r) => !r.ok);
       final msg = first.errorMessage ?? '';
       if (msg.contains('WrongPassphraseError')) {
@@ -268,6 +313,10 @@ class _DecryptProgressScreenState extends State<DecryptProgressScreen> {
   }
 
   void _showError(String title, String message) {
+    _stopJob(
+      finishedTitle: 'Unlocking failed',
+      finishedText: 'Open Latch to see what happened.',
+    );
     showLatchAlert(
       context,
       tone: LatchAlertTone.danger,
@@ -299,6 +348,10 @@ class _DecryptProgressScreenState extends State<DecryptProgressScreen> {
   @override
   void dispose() {
     _sub?.cancel();
+    _stopJob(
+      finishedTitle: 'Unlocking cancelled',
+      finishedText: 'Tap to open Latch.',
+    );
     super.dispose();
   }
 
@@ -311,6 +364,10 @@ class _DecryptProgressScreenState extends State<DecryptProgressScreen> {
         if (!didPop) {
           _cancelled = true;
           _sub?.cancel();
+          _stopJob(
+            finishedTitle: 'Unlocking cancelled',
+            finishedText: 'Tap to open Latch.',
+          );
           context.pop();
         }
       },
@@ -361,6 +418,10 @@ class _DecryptProgressScreenState extends State<DecryptProgressScreen> {
                   onPressed: () {
                     _cancelled = true;
                     _sub?.cancel();
+                    _stopJob(
+                      finishedTitle: 'Unlocking cancelled',
+                      finishedText: 'Tap to open Latch.',
+                    );
                     context.pop();
                   },
                 ),

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/app_crypto.dart';
+import '../../core/background_job.dart';
 import '../../core/bulk_plan.dart';
 import '../../core/output_plan.dart';
 import '../../core/saf_source.dart';
@@ -43,7 +44,9 @@ class _State extends State<DecryptBulkProgressScreen> {
   bool _finished = false;
   bool _preparing = false;
   bool _sourceSwept = false;
+  bool _jobStopped = false;
   int _staged = 0;
+  int? _saved;
   final _outcomes = <String, BulkFileOutcome>{};
   OutputPlan? _plan;
 
@@ -58,7 +61,26 @@ class _State extends State<DecryptBulkProgressScreen> {
   @override
   void initState() {
     super.initState();
+    BackgroundJob.start(title: 'Unlocking files', text: 'Preparing…');
     _run();
+  }
+
+  void _updateJob(String text, {int? percent}) {
+    if (_jobStopped) return;
+    BackgroundJob.update(
+      title: 'Unlocking files',
+      text: text,
+      percent: percent,
+    );
+  }
+
+  void _stopJob({String? finishedTitle, String? finishedText}) {
+    if (_jobStopped) return;
+    _jobStopped = true;
+    BackgroundJob.stop(
+      finishedTitle: finishedTitle,
+      finishedText: finishedText,
+    );
   }
 
   Future<void> _run() async {
@@ -83,6 +105,10 @@ class _State extends State<DecryptBulkProgressScreen> {
           isCancelled: () => _cancelled || !mounted,
           onProgress: (done, _) {
             if (mounted && !_cancelled) setState(() => _staged = done);
+            _updateJob(
+              'Reading files… $done of ${_items.length}',
+              percent: _items.isEmpty ? null : done * 100 ~/ _items.length,
+            );
           },
         );
         if (!mounted || _cancelled) return;
@@ -157,6 +183,10 @@ class _State extends State<DecryptBulkProgressScreen> {
           (prog) {
             if (!mounted || _cancelled) return;
             setState(() => _progress = prog);
+            _updateJob(
+              '${_outcomes.length} of ${_items.length}',
+              percent: (prog * 100).round(),
+            );
             if (_outcomes.length >= _items.length) _finish();
           },
           onError: (Object e) {
@@ -179,6 +209,7 @@ class _State extends State<DecryptBulkProgressScreen> {
   Future<void> _finish() async {
     if (_finished) return;
     _finished = true;
+    _updateJob('Saving files…', percent: 100);
     final results = [
       for (final o in _outcomes.values)
         BatchResult(
@@ -198,6 +229,10 @@ class _State extends State<DecryptBulkProgressScreen> {
         _plan ?? const OutputPlan(),
         allowDownloadsFallback: false,
         displayNameFor: (s) => nameOf[s] ?? '${p.basename(s)}.decrypted',
+        onProgress: (done, total) {
+          if (mounted) setState(() => _saved = done);
+          _updateJob('Saving files… $done of $total', percent: 100);
+        },
       );
     } catch (e) {
       if (mounted) _fail(userMessageForError(e));
@@ -228,6 +263,16 @@ class _State extends State<DecryptBulkProgressScreen> {
       }
     }
     _sweepSource();
+    final okCount = _outcomes.values.where((o) => o.ok).length;
+    final failedCount = _items.length - okCount;
+    _stopJob(
+      finishedTitle: failedCount == 0
+          ? 'Unlocking finished'
+          : 'Unlocking finished with errors',
+      finishedText: failedCount == 0
+          ? '$okCount file${okCount == 1 ? '' : 's'} unlocked'
+          : '$okCount unlocked · $failedCount failed',
+    );
     if (!mounted) return;
     context.pushReplacement(
       '/decrypt/bulk-result',
@@ -246,6 +291,10 @@ class _State extends State<DecryptBulkProgressScreen> {
   void _fail(String message) {
     _sub?.cancel();
     _sweepSource();
+    _stopJob(
+      finishedTitle: 'Unlocking failed',
+      finishedText: 'Open Latch to see what happened.',
+    );
     showLatchAlert(
       context,
       tone: LatchAlertTone.danger,
@@ -272,6 +321,10 @@ class _State extends State<DecryptBulkProgressScreen> {
   void dispose() {
     _sub?.cancel();
     _sweepSource();
+    _stopJob(
+      finishedTitle: 'Unlocking cancelled',
+      finishedText: 'Tap to open Latch.',
+    );
     super.dispose();
   }
 
@@ -286,6 +339,10 @@ class _State extends State<DecryptBulkProgressScreen> {
           _cancelled = true;
           _sub?.cancel();
           _sweepSource();
+          _stopJob(
+            finishedTitle: 'Unlocking cancelled',
+            finishedText: 'Tap to open Latch.',
+          );
           context.pop();
         }
       },
@@ -314,7 +371,11 @@ class _State extends State<DecryptBulkProgressScreen> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  _preparing ? '$_staged of $total' : '$done of $total',
+                  _preparing
+                      ? '$_staged of $total'
+                      : _saved != null
+                      ? 'Saving files… $_saved of $total'
+                      : '$done of $total',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const Spacer(),
@@ -324,6 +385,10 @@ class _State extends State<DecryptBulkProgressScreen> {
                     _cancelled = true;
                     _sub?.cancel();
                     _sweepSource();
+                    _stopJob(
+                      finishedTitle: 'Unlocking cancelled',
+                      finishedText: 'Tap to open Latch.',
+                    );
                     context.pop();
                   },
                 ),

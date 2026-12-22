@@ -6,6 +6,11 @@
          WRITE permission. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28"/>
+    <!-- A running batch keeps going (and keeps its progress notification) when
+         the app is backgrounded or swiped away from recents. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- appLabel is "latch", or "Latch dev" for a -PdevBuild=true APK — that
          build also gets its own applicationId, so the two installs sit side by
          side and the label is what tells them apart. See build.gradle.kts. -->
@@ -52,6 +57,11 @@
                 <data android:pathPattern=".*\\..*\\.latch"/>
             </intent-filter>
         </activity>
+        <service
+            android:name=".LatchBackgroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="false"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

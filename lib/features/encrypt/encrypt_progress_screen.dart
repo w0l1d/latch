@@ -9,6 +9,7 @@ import '../../shared/widgets/latch_button.dart';
 import '../../shared/widgets/latch_alert.dart';
 import '../../shared/error_messages.dart';
 import '../../core/app_crypto.dart';
+import '../../core/background_job.dart';
 import '../../core/output_plan.dart';
 import '../../core/save_folder_prompt.dart';
 import '../../core/saf_bridge.dart';
@@ -42,12 +43,37 @@ class _EncryptProgressScreenState extends State<EncryptProgressScreen> {
   final _results = <BatchResult>[];
   int _doneCount = 0;
   bool _reported = false;
+  bool _jobStarted = false;
+  bool _jobStopped = false;
   OutputPlan? _plan;
 
   @override
   void initState() {
     super.initState();
     _start();
+  }
+
+  void _startJob() {
+    _jobStarted = true;
+    BackgroundJob.start(
+      title: 'Locking files',
+      text: '0 of ${widget.files.length}',
+    );
+  }
+
+  void _updateJob(String text, {int? percent}) {
+    if (!_jobStarted || _jobStopped) return;
+    BackgroundJob.update(title: 'Locking files', text: text, percent: percent);
+  }
+
+  void _stopJob({String? finishedTitle, String? finishedText}) {
+    if (_jobStopped) return;
+    _jobStopped = true;
+    if (!_jobStarted) return;
+    BackgroundJob.stop(
+      finishedTitle: finishedTitle,
+      finishedText: finishedText,
+    );
   }
 
   void _start() {
@@ -102,6 +128,7 @@ class _EncryptProgressScreenState extends State<EncryptProgressScreen> {
       return;
     }
     if (!mounted) return;
+    _startJob();
     _sub =
         AppCrypto.encryptFiles(
           widget.files,
@@ -125,6 +152,10 @@ class _EncryptProgressScreenState extends State<EncryptProgressScreen> {
           (prog) {
             if (!mounted || _cancelled) return;
             setState(() => _progress = prog);
+            _updateJob(
+              '${_doneCount.clamp(0, widget.files.length)} of ${widget.files.length}',
+              percent: (prog * 100).round(),
+            );
             if (_doneCount >= widget.files.length && !_reported) {
               _reported = true;
               _onDone();
@@ -173,6 +204,12 @@ class _EncryptProgressScreenState extends State<EncryptProgressScreen> {
       }
       // Delete originals only after the locked copies are safely in place.
       await _deleteRealOriginals();
+      _stopJob(
+        finishedTitle: 'Locking finished',
+        finishedText: bad == 0
+            ? '$ok file${ok == 1 ? '' : 's'} locked'
+            : '$ok locked · $bad failed',
+      );
       if (!mounted) return;
       if (bad > 0) {
         _showPartialSuccess(ok, bad, outputs);
@@ -258,6 +295,10 @@ class _EncryptProgressScreenState extends State<EncryptProgressScreen> {
   }
 
   void _showError(String title, String message) {
+    _stopJob(
+      finishedTitle: 'Locking failed',
+      finishedText: 'Open Latch to see what happened.',
+    );
     showLatchAlert(
       context,
       tone: LatchAlertTone.danger,
@@ -274,6 +315,10 @@ class _EncryptProgressScreenState extends State<EncryptProgressScreen> {
   @override
   void dispose() {
     _sub?.cancel();
+    _stopJob(
+      finishedTitle: 'Locking cancelled',
+      finishedText: 'Tap to open Latch.',
+    );
     super.dispose();
   }
 
@@ -290,6 +335,10 @@ class _EncryptProgressScreenState extends State<EncryptProgressScreen> {
         if (!didPop) {
           _cancelled = true;
           _sub?.cancel();
+          _stopJob(
+            finishedTitle: 'Locking cancelled',
+            finishedText: 'Tap to open Latch.',
+          );
           context.pop();
         }
       },
@@ -342,6 +391,10 @@ class _EncryptProgressScreenState extends State<EncryptProgressScreen> {
                   onPressed: () {
                     _cancelled = true;
                     _sub?.cancel();
+                    _stopJob(
+                      finishedTitle: 'Locking cancelled',
+                      finishedText: 'Tap to open Latch.',
+                    );
                     context.pop();
                   },
                 ),

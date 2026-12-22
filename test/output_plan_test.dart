@@ -633,6 +633,7 @@ void main() {
           };
         });
 
+        final progress = <int>[];
         final out = await relocateStagedOutputs(
           [ok('/cache/a.txt', staged.path)],
           OutputPlan(
@@ -645,8 +646,10 @@ void main() {
             },
           ),
           displayNameFor: (s) => '${p.basename(s)}.latch',
+          onProgress: (done, total) => progress.add(done),
         );
 
+        expect(progress, [1]);
         expect(seen!.method, 'createInTree');
         expect(seen!.arguments['displayName'], 'a.txt.latch');
         expect(seen!.arguments['treeUri'], 'content://tree/docs');

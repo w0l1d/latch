@@ -391,6 +391,7 @@ Future<List<RelocatedOutput>> relocateStagedOutputs(
   required String Function(String sourcePath) displayNameFor,
   bool allowDownloadsFallback = true,
   @visibleForTesting Future<String?> Function()? downloadsDir,
+  void Function(int done, int total)? onProgress,
 }) async {
   final ok = results.where((r) => r.ok && r.outPath != null).toList();
   if (!plan.isStaged) {
@@ -405,6 +406,7 @@ Future<List<RelocatedOutput>> relocateStagedOutputs(
   var downloadsResolved = false;
 
   for (final r in ok) {
+    onProgress?.call(out.length + 1, ok.length);
     final staged = r.outPath!;
     final name = displayNameFor(r.path);
     final target = plan.byPath[r.path];

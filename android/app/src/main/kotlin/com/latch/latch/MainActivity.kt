@@ -1,6 +1,9 @@
 package com.latch.latch
 
+import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,9 +16,12 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
+import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.Executors
 
 // local_auth's biometric prompt requires a FragmentActivity host — with a
 // plain FlutterActivity every authenticate() call throws no_fragment_activity.
@@ -27,15 +33,34 @@ class MainActivity : FlutterFragmentActivity() {
             ExternalStorageDocIds.AUTHORITY,
             "com.android.providers.media.documents",
         )
+        const val ENGINE_ID = "latch-main"
+        const val COPY_BUFFER_BYTES = 1 shl 20
     }
 
     // ACTION_OPEN_DOCUMENT_TREE round-trips through an activity result, so the
     // pending MethodChannel result is parked here until the picker returns.
     private var pendingTreeResult: MethodChannel.Result? = null
     private lateinit var openTreeLauncher: ActivityResultLauncher<Intent>
+    private lateinit var notificationPermissionLauncher: ActivityResultLauncher<String>
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Cached-engine path: the fragment uses FlutterEngineCache and asks
+        // shouldDestroyEngineWithHost() before tearing the engine down.
+        val cache = FlutterEngineCache.getInstance()
+        if (cache.get(ENGINE_ID) == null) {
+            val engine = FlutterEngine(applicationContext)
+            cache.put(ENGINE_ID, engine)
+            // The cached-engine fragment path skips doInitialFlutterViewRun,
+            // so start Dart once here when the engine is first created.
+            engine.dartExecutor.executeDartEntrypoint(
+                DartExecutor.DartEntrypoint.createDefault()
+            )
+        }
         super.onCreate(savedInstanceState)
+        // Must be registered before the activity is started, hence onCreate.
+        notificationPermissionLauncher = registerForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { /* The job still runs if notifications are declined. */ }
         // Must be registered before the activity is STARTED, hence onCreate.
         openTreeLauncher = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
@@ -68,6 +93,45 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    // A cached engine lets Dart (and a running batch) outlive this activity.
+    // LatchBackgroundService keeps the process visible; onDestroy releases the
+    // engine as soon as no job needs it.
+    override fun getCachedEngineId(): String = ENGINE_ID
+
+    override fun shouldDestroyEngineWithHost(): Boolean = false
+
+    override fun onResume() {
+        super.onResume()
+        LatchBackgroundService.uiVisible = true
+        siblingCache.clear()
+    }
+
+    override fun onPause() {
+        LatchBackgroundService.uiVisible = false
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        LatchBackgroundService.uiVisible = false
+        val keepForConfigChange = isChangingConfigurations
+        super.onDestroy()
+        if (!keepForConfigChange && !LatchBackgroundService.isRunning) {
+            val cache = FlutterEngineCache.getInstance()
+            val engine = cache.get(ENGINE_ID)
+            cache.remove(ENGINE_ID)
+            engine?.destroy()
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        if (isFinishing || isDestroyed) return
+        runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // SAF bridge: the file picker hands Dart a private cache COPY of each
@@ -87,7 +151,9 @@ class MainActivity : FlutterFragmentActivity() {
                                 val out = contentResolver.openOutputStream(uri, "wt")
                                     ?: throw IllegalStateException("cannot open $uri for writing")
                                 out.use { stream ->
-                                    File(path).inputStream().use { it.copyTo(stream) }
+                                    File(path).inputStream().use {
+                                        it.copyTo(stream, COPY_BUFFER_BYTES)
+                                    }
                                     if (stream is FileOutputStream) stream.fd.sync()
                                 }
                                 runOnUiThread { result.success(null) }
@@ -229,6 +295,50 @@ class MainActivity : FlutterFragmentActivity() {
                         runOnUiThread { result.error("saf_error", e.message, null) }
                     }
                 }.start()
+            }
+        // Background-job bridge: keeps LatchBackgroundService's notification
+        // in step with a batch running in the cached engine.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "latch/background")
+            .setMethodCallHandler { call, result ->
+                try {
+                    val ctx = applicationContext
+                    when (call.method) {
+                        "start", "update" -> {
+                            if (call.method == "start") requestNotificationPermissionIfNeeded()
+                            val intent = LatchBackgroundService.intent(
+                                ctx,
+                                if (call.method == "start") {
+                                    LatchBackgroundService.ACTION_START
+                                } else {
+                                    LatchBackgroundService.ACTION_UPDATE
+                                },
+                            )
+                                .putExtra("title", call.argument<String>("title") ?: "Latch")
+                                .putExtra("text", call.argument<String>("text") ?: "")
+                                .putExtra("progress", call.argument<Int>("progress") ?: -1)
+                            if (call.method == "start" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                ctx.startForegroundService(intent)
+                            } else {
+                                ctx.startService(intent)
+                            }
+                            result.success(null)
+                        }
+                        "stop" -> {
+                            val intent = LatchBackgroundService.intent(
+                                ctx,
+                                LatchBackgroundService.ACTION_STOP,
+                            )
+                                .putExtra("finishedTitle", call.argument<String>("finishedTitle"))
+                                .putExtra("finishedText", call.argument<String>("finishedText"))
+                            runCatching { ctx.startService(intent) }
+                                .onFailure { ctx.stopService(intent) }
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("background_error", e.message, null)
+                }
             }
     }
 
@@ -655,14 +765,18 @@ class MainActivity : FlutterFragmentActivity() {
         val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
         val parentDocId = ensureFolders(treeUri, treeDocId, SubPathSegments.split(subPath))
         val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
-        val finalName = uniquify(displayName, childDisplayNames(treeUri, parentDocId))
+        val names = siblingNames(treeUri, parentDocId)
+        val finalName = uniquify(displayName, names)
         val newUri = DocumentsContract.createDocument(contentResolver, parent, mimeType, finalName)
             ?: throw IllegalStateException("createDocument returned null for $finalName")
+        names.add(finalName)
         try {
             val out = contentResolver.openOutputStream(newUri, "w")
                 ?: throw IllegalStateException("cannot open $newUri for writing")
             out.use { stream ->
-                File(srcPath).inputStream().use { it.copyTo(stream) }
+                File(srcPath).inputStream().use {
+                    it.copyTo(stream, COPY_BUFFER_BYTES)
+                }
                 if (stream is FileOutputStream) stream.fd.sync()
             }
         } catch (e: Exception) {
@@ -695,8 +809,10 @@ class MainActivity : FlutterFragmentActivity() {
         recursive: Boolean,
         prefixLength: Int,
     ): Map<String, Any?> {
+        siblingCache.clear()
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         val entries = ArrayList<Map<String, Any?>>()
+        val prefixTargets = ArrayList<Pair<Int, Uri>>()
         val pending = ArrayDeque<Pair<String, String>>()
         pending.add(rootId to "")
         while (pending.isNotEmpty()) {
@@ -729,8 +845,24 @@ class MainActivity : FlutterFragmentActivity() {
                     if (isDir) {
                         pending.add(id to rel)
                     } else if (prefixLength > 0 && (recursive || parentRel.isEmpty())) {
-                        entry["prefix"] = try {
-                            contentResolver.openInputStream(docUri)?.use { ins ->
+                        prefixTargets.add(entries.size to docUri)
+                    }
+                    entries.add(entry)
+                }
+            }
+            // Not recursive: the root level is read, and each subfolder is still
+            // listed once so its files can be counted as left out.
+        }
+        // Opening a document through the provider costs a round-trip per file;
+        // a handful of readers in parallel keeps a 1000+ file folder from
+        // taking minutes while keeping peak open descriptors small.
+        if (prefixTargets.isNotEmpty()) {
+            val pool = Executors.newFixedThreadPool(minOf(6, prefixTargets.size))
+            try {
+                val reads = prefixTargets.map { (_, uri) ->
+                    pool.submit<ByteArray?> {
+                        try {
+                            contentResolver.openInputStream(uri)?.use { ins ->
                                 val buf = ByteArray(prefixLength)
                                 var n = 0
                                 while (n < prefixLength) {
@@ -744,11 +876,15 @@ class MainActivity : FlutterFragmentActivity() {
                             null
                         }
                     }
-                    entries.add(entry)
                 }
+                prefixTargets.forEachIndexed { i, (entryIndex, _) ->
+                    @Suppress("UNCHECKED_CAST")
+                    val entry = entries[entryIndex] as MutableMap<String, Any?>
+                    entry["prefix"] = reads[i].get()
+                }
+            } finally {
+                pool.shutdownNow()
             }
-            // Not recursive: the root level is read, and each subfolder is still
-            // listed once so its files can be counted as left out.
         }
         val rootName = contentResolver.query(
             DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId),
@@ -766,7 +902,9 @@ class MainActivity : FlutterFragmentActivity() {
         try {
             val input = contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("cannot open $uri for reading")
-            input.use { ins -> part.outputStream().use { out -> ins.copyTo(out) } }
+            input.use { ins ->
+                part.outputStream().use { out -> ins.copyTo(out, COPY_BUFFER_BYTES) }
+            }
             if (!part.renameTo(dest)) throw IllegalStateException("cannot place $destPath")
         } finally {
             if (part.exists()) part.delete()
@@ -815,6 +953,19 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     // Existing child display names in a tree folder, for collision detection.
+    // Listing a folder on every write is O(n²) for a batch (and the provider
+    // query is slow with hundreds of siblings), so keep the set per parent for
+    // this activity and add each new name. Cleared whenever the tree is walked
+    // again or the activity resumes, so external additions are picked up then.
+    private val siblingCache = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
+
+    private fun siblingNames(treeUri: Uri, treeDocId: String): MutableSet<String> {
+        val key = "$treeUri|$treeDocId"
+        return siblingCache.getOrPut(key) {
+            java.util.Collections.synchronizedSet(childDisplayNames(treeUri, treeDocId).toMutableSet())
+        }
+    }
+
     private fun childDisplayNames(treeUri: Uri, treeDocId: String): Set<String> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
         val names = mutableSetOf<String>()
