@@ -1,7 +1,7 @@
 # Latch — Privacy Policy
 
 **Effective date:** 10 November 2026
-**App:** Latch (`com.latch.latch`) — offline file encryption for Android and iOS
+**App:** Latch (`dev.walidahdouf.latch`) — offline file encryption for Android and iOS
 **Developer:** Walid Ahdouf
 
 ## The short version
