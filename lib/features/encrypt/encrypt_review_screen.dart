@@ -5,6 +5,15 @@ import '../../core/crypto_stub.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/latch_button.dart';
 
+/// A long selection must not turn the review into a wall of file names: the
+/// screen shows a few names and the count (FR: the Lock button stays reachable).
+String _filesSummary(List<String> files) {
+  final names = [for (final f in files) p.basename(f)];
+  if (names.length <= 3) return '${files.length} · ${names.join(', ')}';
+  return '${files.length} · ${names.take(3).join(', ')} · '
+      '… and ${names.length - 3} more';
+}
+
 class EncryptReviewScreen extends StatelessWidget {
   final List<String> files;
   final String passphrase;
@@ -43,45 +52,51 @@ class EncryptReviewScreen extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
           child: Column(
             children: [
-              _ReviewRow(
-                label: 'Files',
-                value:
-                    '${files.length} · '
-                    '${files.map(p.basename).join(', ')}',
-              ),
-              _Divider(),
-              _ReviewRow(
-                label: 'Passphrase',
-                value: 'Set · ${strength.label.toLowerCase()}',
-                valueColor: strengthColor,
-              ),
-              _Divider(),
-              _ReviewRow(
-                label: 'Originals',
-                value: deleteOriginals ? 'Deleted after' : 'Kept',
-              ),
-              _Divider(),
-              _ReviewRow(
-                label: 'Output',
-                value: explicitTreeUri != null
-                    ? (explicitTreeLabel ?? 'Chosen folder')
-                    : outputDir == null
-                    ? 'Same folder as each original'
-                    : outputDir!,
-              ),
-              const SizedBox(height: 20),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  border: Border.all(color: LatchColors.border, width: 1.5),
-                  borderRadius: BorderRadius.circular(12),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      _ReviewRow(label: 'Files', value: _filesSummary(files)),
+                      _Divider(),
+                      _ReviewRow(
+                        label: 'Passphrase',
+                        value: 'Set · ${strength.label.toLowerCase()}',
+                        valueColor: strengthColor,
+                      ),
+                      _Divider(),
+                      _ReviewRow(
+                        label: 'Originals',
+                        value: deleteOriginals ? 'Deleted after' : 'Kept',
+                      ),
+                      _Divider(),
+                      _ReviewRow(
+                        label: 'Output',
+                        value: explicitTreeUri != null
+                            ? (explicitTreeLabel ?? 'Chosen folder')
+                            : outputDir == null
+                            ? 'Same folder as each original'
+                            : outputDir!,
+                      ),
+                      const SizedBox(height: 20),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: LatchColors.border,
+                            width: 1.5,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          'Remember this passphrase — it\'s the only way back in.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                child: Text(
-                  'Remember this passphrase — it\'s the only way back in.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
               ),
-              const Spacer(),
+              const SizedBox(height: 16),
               LatchPrimaryButton(
                 label:
                     'Lock ${files.length} file${files.length == 1 ? '' : 's'}',

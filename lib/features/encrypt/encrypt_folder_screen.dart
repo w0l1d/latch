@@ -169,6 +169,12 @@ class _EncryptFolderScreenState extends State<EncryptFolderScreen> {
   Future<void> _toggleRecursive(bool v) async {
     final inv = _inv;
     if (inv == null) return;
+    // Nothing to add or leave out: flipping the switch cannot change the list,
+    // so don't re-walk the folder through the provider.
+    if (inv.subfolders == 0 && inv.excludedInSubfolders == 0) {
+      setState(() => _recursive = v);
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -356,7 +362,7 @@ class _Summary extends StatelessWidget {
           contentPadding: EdgeInsets.zero,
           title: const Text('Include subfolders'),
           subtitle: Text(
-            recursive
+            recursive && inv.subfolders > 0
                 ? '${inv.subfolders} subfolder${inv.subfolders == 1 ? '' : 's'} included.'
                 : inv.excludedInSubfolders > 0
                 ? '${inv.excludedInSubfolders} file${inv.excludedInSubfolders == 1 ? '' : 's'} '

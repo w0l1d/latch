@@ -29,23 +29,27 @@ BulkItem _item(String name, String out) => BulkItem(
   docUri: 'content://doc/$name',
 );
 
-BulkInventory _inv(BulkMode mode, {int files = 3, bool recursive = false}) =>
-    BulkInventory(
-      root: '/cache/latch_src/Docs',
-      mode: mode,
-      recursive: recursive,
-      items: [
-        for (var i = 0; i < files; i++)
-          mode == BulkMode.encrypt
-              ? _item('f$i.txt', 'f$i.txt.latch')
-              : _item('f$i.txt.latch', 'f$i.txt'),
-      ],
-      skipped: const [],
-      subfolders: recursive ? 2 : 0,
-      excludedInSubfolders: 0,
-      alreadyContainers: 0,
-      sourceTreeUri: _tree,
-    );
+BulkInventory _inv(
+  BulkMode mode, {
+  int files = 3,
+  bool recursive = false,
+  int subfolders = 2,
+}) => BulkInventory(
+  root: '/cache/latch_src/Docs',
+  mode: mode,
+  recursive: recursive,
+  items: [
+    for (var i = 0; i < files; i++)
+      mode == BulkMode.encrypt
+          ? _item('f$i.txt', 'f$i.txt.latch')
+          : _item('f$i.txt.latch', 'f$i.txt'),
+  ],
+  skipped: const [],
+  subfolders: subfolders,
+  excludedInSubfolders: 0,
+  alreadyContainers: 0,
+  sourceTreeUri: _tree,
+);
 
 Object? lastExtra;
 
@@ -143,6 +147,34 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('9 files ·'), findsOneWidget);
       expect(listed, [(_tree, false), (_tree, true)]);
+    });
+
+    testWidgets('Include subfolders with no subfolders does not re-list', (
+      tester,
+    ) async {
+      final listed = <(String, bool)>[];
+      await _tall(tester);
+      await tester.pumpWidget(
+        _app(
+          EncryptFolderScreen(
+            pickTree: () async => _tree,
+            enumerateTree: (u, rec) async {
+              listed.add((u, rec));
+              return _inv(BulkMode.encrypt, files: 2, subfolders: 0);
+            },
+          ),
+          '/encrypt/passphrase',
+        ),
+      );
+      await tester.tap(find.text('Choose a folder'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('2 files ·'), findsOneWidget);
+
+      await tester.tap(find.byType(Switch).first);
+      await tester.pumpAndSettle();
+      expect(listed, [(_tree, false)]);
+      expect(tester.widget<Switch>(find.byType(Switch).first).value, isTrue);
+      expect(find.textContaining('2 files ·'), findsOneWidget);
     });
 
     testWidgets('a folder the grant shows as empty still says so', (
@@ -424,6 +456,34 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('8 locked files ·'), findsOneWidget);
       expect(listed, [(_tree, false), (_tree, true)]);
+    });
+
+    testWidgets('Include subfolders with no subfolders does not re-list', (
+      tester,
+    ) async {
+      final listed = <(String, bool)>[];
+      await _tall(tester);
+      await tester.pumpWidget(
+        _app(
+          DecryptFolderScreen(
+            pickTree: () async => _tree,
+            enumerateTree: (u, rec) async {
+              listed.add((u, rec));
+              return _inv(BulkMode.decrypt, files: 2, subfolders: 0);
+            },
+          ),
+          '/decrypt/passphrase',
+        ),
+      );
+      await tester.tap(find.text('Choose a folder'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('2 locked files ·'), findsOneWidget);
+
+      await tester.tap(find.byType(Switch).first);
+      await tester.pumpAndSettle();
+      expect(listed, [(_tree, false)]);
+      expect(tester.widget<Switch>(find.byType(Switch).first).value, isTrue);
+      expect(find.textContaining('2 locked files ·'), findsOneWidget);
     });
 
     testWidgets('a folder with no containers says so and cannot continue', (
