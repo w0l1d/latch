@@ -69,7 +69,7 @@ if (!hasReleaseKeystore && !requireReleaseSigning && !isDevBuild) {
 }
 
 android {
-    namespace = "com.latch.latch"
+    namespace = "dev.walidahdouf.latch"
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
@@ -79,8 +79,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = if (isDevBuild) "com.latch.latch.dev" else "com.latch.latch"
+        applicationId = if (isDevBuild) "dev.walidahdouf.latch.dev" else "dev.walidahdouf.latch"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -125,6 +124,20 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+            // R8 on the JVM half of the app: strips unused Kotlin/Java from the
+            // plugins and the SAF bridge, and renames what remains. This is the
+            // half `--obfuscate` (Dart) cannot reach — the two together cover
+            // both sides of the engine.
+            //
+            // A release-only crash caused by a stripped reflective path is the
+            // failure mode this can introduce, so it ships with a device smoke
+            // test rather than an assumption: see the PR that enabled it.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }
