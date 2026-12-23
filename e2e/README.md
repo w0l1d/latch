@@ -349,7 +349,10 @@ to happen without a reset in between.
   `'Delete originals afterwards[\s\S]*'`, which is the same thing without relying
   on the flag. It fails as `No visible element found` with the toggle plainly on
   screen, which reads exactly like a widget that was never built — check the
-  hierarchy before suspecting the build.
+  hierarchy before suspecting the build. In 18 the summary-list scroll also
+  needs `centerElement: true`: without it `scrollUntilVisible` returned with the
+  row clipped to a 1px strip at the bottom, so the tap did not flip the switch.
+  That row is not last in the list, unlike the picker grid noted above.
 - **A button that changes role keeps its old `resource-id` unless it is keyed**
   (fixed in `lib/shared/widgets/latch_button.dart`; `test/latch_button_semantics_test.dart`
   pins it). Flutter assigns a changed `Semantics(identifier:)` to the node but

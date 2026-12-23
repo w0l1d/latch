@@ -66,6 +66,7 @@ tags:
     direction: DOWN
     timeout: 20000
     visibilityPercentage: 60
+    centerElement: true
 - tapOn:
     text: 'Delete originals afterwards[\s\S]*'
 - waitForAnimationToEnd
@@ -84,6 +85,7 @@ tags:
       id: "encrypt_bulk_done"
     timeout: 90000
 - assertVisible: ".*2 files locked.*"
+- assertVisible: ".*2 originals removed after verification.*"
 - tapOn:
     id: "encrypt_bulk_done"
 - waitForAnimationToEnd
