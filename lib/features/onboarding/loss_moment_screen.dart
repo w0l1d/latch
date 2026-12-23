@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../shared/theme/app_theme.dart';
+import '../../shared/widgets/latch_scroll_body.dart';
 
 class LossMomentScreen extends StatefulWidget {
   const LossMomentScreen({super.key});
@@ -17,7 +18,7 @@ class _LossMomentScreenState extends State<LossMomentScreen> {
     return Scaffold(
       backgroundColor: LatchColors.dangerLight,
       body: SafeArea(
-        child: Padding(
+        child: LatchScrollBody(
           padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

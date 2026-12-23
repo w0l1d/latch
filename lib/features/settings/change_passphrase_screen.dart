@@ -8,6 +8,7 @@ import '../../core/saf_bridge.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/latch_alert.dart';
 import '../../shared/widgets/latch_button.dart';
+import '../../shared/widgets/latch_scroll_body.dart';
 import '../../shared/error_messages.dart';
 
 /// Change the passphrase of existing .latch files by re-wrapping the DEK —
@@ -202,7 +203,7 @@ class _ChangePassphraseScreenState extends State<ChangePassphraseScreen> {
           title: const Text('Change passphrase'),
         ),
         body: SafeArea(
-          child: Padding(
+          child: LatchScrollBody(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

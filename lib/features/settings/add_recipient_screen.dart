@@ -9,6 +9,7 @@ import '../../core/saf_bridge.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/latch_alert.dart';
 import '../../shared/widgets/latch_button.dart';
+import '../../shared/widgets/latch_scroll_body.dart';
 import '../../shared/error_messages.dart';
 
 /// Share existing .latch files with a saved recipient (spec §3, UC-6) by
@@ -230,7 +231,7 @@ class _AddRecipientScreenState extends State<AddRecipientScreen> {
           title: const Text('Share with recipient'),
         ),
         body: SafeArea(
-          child: Padding(
+          child: LatchScrollBody(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

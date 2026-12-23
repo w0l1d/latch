@@ -6,6 +6,7 @@ import '../../core/output_plan.dart';
 import '../../core/saf_bridge.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/latch_button.dart';
+import '../../shared/widgets/latch_scroll_body.dart';
 
 class DecryptSuccessScreen extends StatelessWidget {
   /// Where each unlocked file actually landed (after relocation).
@@ -40,7 +41,7 @@ class DecryptSuccessScreen extends StatelessWidget {
       child: Scaffold(
         backgroundColor: LatchColors.safeLight,
         body: SafeArea(
-          child: Padding(
+          child: LatchScrollBody(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
             child: Column(
               children: [
@@ -68,61 +69,47 @@ class DecryptSuccessScreen extends StatelessWidget {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 24),
-                // Flexible + ListView: a large batch scrolls instead of
-                // overflowing the column.
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: outputs
-                        .map(
-                          (o) => Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(14),
-                            margin: const EdgeInsets.only(bottom: 8),
-                            decoration: BoxDecoration(
-                              color: LatchColors.safeLight,
-                              border: Border.all(
-                                color: LatchColors.safeBorder,
-                                width: 1.5,
+                // The scroll body handles a large batch; the items stay in
+                // the column so the whole screen scrolls as one surface.
+                ...outputs.map(
+                  (o) => Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    margin: const EdgeInsets.only(bottom: 8),
+                    decoration: BoxDecoration(
+                      color: LatchColors.safeLight,
+                      border: Border.all(
+                        color: LatchColors.safeBorder,
+                        width: 1.5,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.insert_drive_file_outlined,
+                          color: LatchColors.safe,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                p.basename(o.path),
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(color: LatchColors.safe),
                               ),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.insert_drive_file_outlined,
-                                  color: LatchColors.safe,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        p.basename(o.path),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodyMedium
-                                            ?.copyWith(color: LatchColors.safe),
-                                      ),
-                                      Text(
-                                        'In ${p.dirname(o.path)}',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              color: LatchColors.muted,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
+                              Text(
+                                'In ${p.dirname(o.path)}',
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: LatchColors.muted),
+                              ),
+                            ],
                           ),
-                        )
-                        .toList(),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 if (fallbackCount > 0) ...[

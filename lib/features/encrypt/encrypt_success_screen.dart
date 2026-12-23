@@ -6,6 +6,7 @@ import '../../core/output_plan.dart';
 import '../../core/saf_bridge.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/latch_button.dart';
+import '../../shared/widgets/latch_scroll_body.dart';
 
 class EncryptSuccessScreen extends StatelessWidget {
   /// Where the worker actually wrote each locked file (after relocation).
@@ -48,7 +49,7 @@ class EncryptSuccessScreen extends StatelessWidget {
       child: Scaffold(
         backgroundColor: LatchColors.safeLight,
         body: SafeArea(
-          child: Padding(
+          child: LatchScrollBody(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
             child: Column(
               children: [
@@ -74,19 +75,12 @@ class EncryptSuccessScreen extends StatelessWidget {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 24),
-                // Flexible + ListView: a large batch scrolls instead of
-                // overflowing the column.
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: outputs
-                        .map(
-                          (o) => _OutputFile(
-                            name: p.basename(o.path),
-                            fellBack: o.fellBackToDownloads,
-                          ),
-                        )
-                        .toList(),
+                // The scroll body handles a large batch; the items stay in
+                // the column so the whole screen scrolls as one surface.
+                ...outputs.map(
+                  (o) => _OutputFile(
+                    name: p.basename(o.path),
+                    fellBack: o.fellBackToDownloads,
                   ),
                 ),
                 const SizedBox(height: 12),

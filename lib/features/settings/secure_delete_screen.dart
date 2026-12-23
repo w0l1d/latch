@@ -9,6 +9,7 @@ import '../../core/saf_bridge.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/latch_alert.dart';
 import '../../shared/widgets/latch_button.dart';
+import '../../shared/widgets/latch_scroll_body.dart';
 import '../../shared/error_messages.dart';
 
 /// Crypto-erase .latch files (spec UC-10). Overwrites the header in place
@@ -258,7 +259,7 @@ class _SecureDeleteScreenState extends State<SecureDeleteScreen> {
           title: const Text('Secure delete'),
         ),
         body: SafeArea(
-          child: Padding(
+          child: LatchScrollBody(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

@@ -8,6 +8,7 @@ import '../../core/default_output.dart';
 import '../../core/saf_bridge.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/latch_button.dart';
+import '../../shared/widgets/latch_scroll_body.dart';
 
 class EncryptOptionsScreen extends StatefulWidget {
   final List<String> files;
@@ -123,7 +124,7 @@ class _EncryptOptionsScreenState extends State<EncryptOptionsScreen> {
         title: const Text('After locking…'),
       ),
       body: SafeArea(
-        child: Padding(
+        child: LatchScrollBody(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
           child: Column(
             children: [
