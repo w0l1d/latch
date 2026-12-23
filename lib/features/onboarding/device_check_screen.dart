@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:myenc_core/myenc_core.dart';
 import 'package:sodium/sodium_sumo.dart';
 import '../../shared/theme/app_theme.dart';
+import '../../shared/widgets/latch_scroll_body.dart';
 
 // Target: find KDF params where one derivation takes >= 150ms.
 // Floor: opslimit >= 2, memlimit >= 64 MiB (KdfParams.minMemlimitKib).
@@ -113,7 +114,7 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: Padding(
+        child: LatchScrollBody(
           padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,

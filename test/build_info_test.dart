@@ -40,8 +40,8 @@ void main() {
 
     test('a dev build says so — it can sit beside a release install', () {
       expect(
-        BuildInfo.labelFor(tag: '1.0.6-dev.ea97492', channel: 'dev'),
-        '1.0.6-dev.ea97492 (dev build)',
+        BuildInfo.labelFor(tag: 'v1.0.6-dev.2026.09.08.3', channel: 'dev'),
+        'v1.0.6-dev.2026.09.08.3 (dev build)',
       );
     });
 
@@ -76,15 +76,15 @@ void main() {
       );
     });
 
-    test('a dev Build row keeps the (dev build) marker', () {
+    test('a dev Build row keeps the immutable tag and (dev build) marker', () {
       expect(
         BuildInfo.rowValueFor(
-          tag: '1.0.18-dev.abc1234',
+          tag: 'v1.0.18-dev.2026.11.10.7',
           channel: 'dev',
           sha: 'abc1234',
-          version: '1.0.18-dev.abc1234',
+          version: 'v1.0.18-dev.2026.11.10.7',
         ),
-        '1.0.18-dev.abc1234 (dev build)',
+        'v1.0.18-dev.2026.11.10.7 (dev build)',
       );
     });
 

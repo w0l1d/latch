@@ -16,6 +16,7 @@ import '../../shared/error_messages.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/latch_alert.dart';
 import '../../shared/widgets/latch_button.dart';
+import '../../shared/widgets/latch_scroll_body.dart';
 
 class DecryptBulkProgressScreen extends StatefulWidget {
   final BulkInventory inventory;
@@ -348,7 +349,7 @@ class _State extends State<DecryptBulkProgressScreen> {
       },
       child: Scaffold(
         body: SafeArea(
-          child: Padding(
+          child: LatchScrollBody(
             padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
             child: Column(
               children: [

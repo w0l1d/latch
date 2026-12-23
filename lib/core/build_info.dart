@@ -1,12 +1,14 @@
 /// Identifies the build that produced this binary.
 ///
-/// For a release, `release.yml` passes the whole tag to
-/// `flutter build --build-name`, so the APK's versionName *is* the tag
-/// (`v1.0.18-2026.11.10.19`) and `package_info_plus` reports it as-is. These
-/// constants carry the parts the manifest has no field for: the commit SHA,
-/// and the channel that separates a release install from the side-by-side dev
-/// build. The workflows inject them with `--dart-define`, and Settings → About
-/// shows them, so a screenshot in a bug report is enough to find the build.
+/// Both `release.yml` and `dev_build.yml` pass the build's immutable annotated
+/// git tag to `flutter build --build-name`, so the APK's versionName *is* the
+/// tag (`v1.0.18-2026.11.10.19` for a release,
+/// `v1.0.18-dev.2026.12.23.7` for a dev build) and `package_info_plus` reports
+/// it as-is. These constants carry the parts the manifest has no field for:
+/// the commit SHA, and the channel that separates a release install from the
+/// side-by-side dev build. The workflows inject them with `--dart-define`, and
+/// Settings → About shows them, so a screenshot in a bug report is enough to
+/// find the build and its tag on origin.
 ///
 /// **Every read must stay in a const context.** `String.fromEnvironment` only
 /// sees a `--dart-define` value when it is const-evaluated; call it non-const
@@ -14,8 +16,9 @@
 /// shipped APK, the exact failure this exists to prevent. Hence `static const`
 /// fields rather than getters, and `channel` is compared, never rebuilt.
 class BuildInfo {
-  /// The release tag that produced this build (`v1.0.6-2026.09.08.1`), or
-  /// `dev.<short sha>` for a dev build. Empty in a local build.
+  /// The immutable git tag that produced this build
+  /// (`v1.0.6-2026.09.08.1` for a release,
+  /// `v1.0.6-dev.2026.09.08.3` for a dev build). Empty in a local build.
   static const String tag = String.fromEnvironment('LATCH_BUILD_TAG');
 
   /// Short commit SHA the build was cut from. Empty in a local build.

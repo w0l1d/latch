@@ -16,6 +16,7 @@ import '../../shared/error_messages.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/latch_alert.dart';
 import '../../shared/widgets/latch_button.dart';
+import '../../shared/widgets/latch_scroll_body.dart';
 
 /// What the result screen needs to tell the truth about a folder run.
 class BulkRunSummary {
@@ -369,7 +370,7 @@ class _State extends State<EncryptBulkProgressScreen> {
       },
       child: Scaffold(
         body: SafeArea(
-          child: Padding(
+          child: LatchScrollBody(
             padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
             child: Column(
               children: [

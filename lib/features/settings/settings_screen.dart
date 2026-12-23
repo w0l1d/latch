@@ -94,8 +94,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final info = await PackageInfo.fromPlatform();
       // Exactly the strings `aapt dump badging` reports, so a screenshot of
-      // this screen and the APK can be compared without translation. For a
-      // release the version is the git tag verbatim — see release.yml.
+      // this screen and the APK can be compared without translation. For both
+      // release and dev APKs the version is the immutable git tag verbatim —
+      // see release.yml and dev_build.yml.
       version = info.version;
       versionCode = info.buildNumber;
       // Carried only for the copyable build line: since #75 a device can hold

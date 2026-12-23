@@ -3,8 +3,10 @@ name: Dev build
 # Getting a testable APK onto a device used to mean cutting a release, which
 # filled the release history with dev iterations until "release" stopped meaning
 # anything. This workflow is the other half of that split: it builds a test APK
-# and drops it in the Telegram dev topic while touching none of the things that
-# make a release a release — no pubspec bump, no git tag, no GitHub release.
+# and drops it in the Telegram dev topic. It still creates no pubspec bump and
+# no GitHub release — but every generated APK gets an immutable annotated git
+# tag (v<base>-dev.<date>.<run>) so its origin and contents can always be
+# traced, and that tag is compiled into the app.
 #
 #   - push to develop: every batch that lands gets an APK, unasked.
 #   - workflow_dispatch: any branch, on demand ("can you try this build").
@@ -88,6 +90,8 @@ jobs:
     needs: gate
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -120,18 +124,26 @@ jobs:
       - name: Pub get
         run: flutter pub get
 
-      # A dev build has no tag of its own, so it is named after what it actually
-      # is: the newest release tag's MAJOR.MINOR.PATCH base, marked dev, plus the
-      # short SHA that identifies the code. That string is what a tester reads
-      # back off the device, so it has to be enough to find the commit. The
-      # Telegram message names the release it sits on top of ("since <tag>").
-      - name: Compute dev version
+      # Every APK gets an immutable annotated git tag, like releases do. If a
+      # valid dev tag already points at this exact commit, it is reused instead
+      # of minting a duplicate. Otherwise the tag keeps the newest release's
+      # MAJOR.MINOR.PATCH base and adds a UTC date + the monotonic workflow run
+      # number. The tag is used verbatim as the APK's versionName and
+      # LATCH_BUILD_TAG, so Settings → About shows it.
+      - name: Compute dev version and tag
         id: version
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
+          TAG_REGEX='^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+$'
+          RELEASE_TAG_REGEX='^v[0-9]+\.[0-9]+\.[0-9]+-[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+$'
+
+          git fetch --tags -q
           # The base comes from the newest release tag, never from pubspec.yaml:
-          # the repository holds no version to drift. A dev build is "the last
-          # release plus these commits", so that is what it is named after.
-          LATEST_TAG=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*-*' --sort=-v:refname | head -1)
+          # the repository holds no version to drift. Dev tags are excluded so a
+          # previous dev build never changes the base.
+          LATEST_TAG=$(git tag --list 'v*.*.*-*' | grep -E "$RELEASE_TAG_REGEX" || true)
+          LATEST_TAG=$(echo "$LATEST_TAG" | sort -V | tail -1)
           BASE=$(echo "$LATEST_TAG" | sed -E 's/^v([0-9]+\.[0-9]+\.[0-9]+)-.*/\1/')
           if [ -z "$BASE" ]; then
             # No release tag reachable yet: say so rather than invent a number.
@@ -145,11 +157,46 @@ jobs:
           # Slug for file names: branch refs contain '/' (feat/foo).
           BRANCH_SLUG=$(echo "${GITHUB_REF_NAME}" | tr '/' '-')
 
+          # Reuse a valid dev tag already attached to this exact commit rather
+          # than minting another tag for the same code. Tags are immutable; an
+          # existing tag's build number stays with it.
+          EXISTING_TAG=$(git tag --points-at HEAD | grep -E "$TAG_REGEX" | sort -V | tail -1 || true)
+          if [ -n "$EXISTING_TAG" ]; then
+            TAG_NAME="$EXISTING_TAG"
+            BUILD_NUMBER=$(echo "$TAG_NAME" | sed -E 's/.*\.([0-9]+)$/\1/')
+            REUSED_TAG=true
+            echo "Reusing existing dev tag $TAG_NAME for commit $GITHUB_SHA"
+          else
+            CURRENT_DATE=$(date -u +'%Y.%m.%d')
+            TAG_NAME="v${BASE}-dev.${CURRENT_DATE}.${RUN_NUMBER}"
+            BUILD_NUMBER="$RUN_NUMBER"
+            REUSED_TAG=false
+
+            if ! [[ "$TAG_NAME" =~ $TAG_REGEX ]]; then
+              echo "::error::Computed tag '$TAG_NAME' does not match required dev tag format vMAJOR.MINOR.PATCH-dev.YYYY.MM.DD.BUILD"
+              exit 1
+            fi
+            # Tags are immutable: never reuse a name attached to another commit.
+            if git rev-parse -q --verify "refs/tags/$TAG_NAME" > /dev/null; then
+              echo "::error::Tag $TAG_NAME already exists. Build tags are immutable — start a new workflow run instead of reusing one."
+              exit 1
+            fi
+            REMOTE_TAG=$(git ls-remote --tags origin "refs/tags/$TAG_NAME")
+            if [ -n "$REMOTE_TAG" ]; then
+              echo "::error::Tag $TAG_NAME already exists on origin. Build tags are immutable — start a new workflow run instead of reusing one."
+              exit 1
+            fi
+          fi
+
           {
             echo "base=$BASE"
+            echo "base_tag=$LATEST_TAG"
             echo "short_sha=$SHORT_SHA"
             echo "branch_slug=$BRANCH_SLUG"
-            echo "version_name=${BASE}-dev.${SHORT_SHA}"
+            echo "tag_name=$TAG_NAME"
+            echo "version_name=$TAG_NAME"
+            echo "build_number=$BUILD_NUMBER"
+            echo "reused_tag=$REUSED_TAG"
             echo "apk_name=latch-dev-${BRANCH_SLUG}-${SHORT_SHA}-arm64-v8a.apk"
           } >> "$GITHUB_OUTPUT"
 
@@ -162,8 +209,9 @@ jobs:
       #
       # -PdevBuild=true is the only difference from a release build: it moves the
       # applicationId to dev.walidahdouf.latch.dev so this installs alongside one.
-      # --build-number is the run number, monotonic per workflow, so a newer dev
-      # APK always upgrades an older one rather than being refused.
+      # --build-number is the tag's BUILD segment (the run number for a new tag),
+      # monotonic per workflow, so a newer dev APK always upgrades an older one
+      # rather than being refused, and a reused tag keeps its versionCode.
       #
       # The --dart-define trio is what Settings → About reads (see
       # lib/core/build_info.dart). CHANNEL=dev is the part that matters here: a
@@ -173,13 +221,13 @@ jobs:
         env:
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           SHORT_SHA: ${{ steps.version.outputs.short_sha }}
-          RUN_NUMBER: ${{ github.run_number }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
         run: |
           flutter build apk --release --split-per-abi \
             --target-platform android-arm64 \
             --android-project-arg devBuild=true \
             --build-name="$VERSION_NAME" \
-            --build-number="$RUN_NUMBER" \
+            --build-number="$BUILD_NUMBER" \
             --dart-define=LATCH_BUILD_TAG="$VERSION_NAME" \
             --dart-define=LATCH_BUILD_SHA="$SHORT_SHA" \
             --dart-define=LATCH_BUILD_CHANNEL=dev
@@ -273,10 +321,11 @@ jobs:
       # What a tester needs to know about the build, gathered where git is: the
       # change it carries, and everything on this branch that no release has
       # shipped yet. Kept out of the caption (1024 chars) — it goes in the
-      # follow-up message.
+      # follow-up message. It also feeds the git tag annotation below.
       - name: Collect build context
         id: context
-        if: steps.apk.outputs.too_big != 'true'
+        env:
+          BASE_TAG: ${{ steps.version.outputs.base_tag }}
         run: |
           echo "subject=$(git log -1 --pretty=%s)" >> "$GITHUB_OUTPUT"
           echo "author=$(git log -1 --pretty=%an)" >> "$GITHUB_OUTPUT"
@@ -284,19 +333,67 @@ jobs:
           # Commits on this ref that the newest release tag doesn't contain —
           # i.e. what is unreleased. No tags yet (or an unrelated history) falls
           # back to the last 10 commits, which is still a useful "what's new".
-          LATEST_TAG=$(git tag --list 'v*.*.*-*' --sort=-v:refname | head -1)
-          if [ -n "$LATEST_TAG" ] && git merge-base --is-ancestor "$LATEST_TAG" HEAD 2>/dev/null; then
-            RANGE="${LATEST_TAG}..HEAD"
-            echo "range_label=since $LATEST_TAG" >> "$GITHUB_OUTPUT"
+          if [ -n "$BASE_TAG" ] && git merge-base --is-ancestor "$BASE_TAG" HEAD 2>/dev/null; then
+            RANGE="${BASE_TAG}..HEAD"
+            echo "range_label=since $BASE_TAG" >> "$GITHUB_OUTPUT"
           else
             RANGE="-10"
             echo "range_label=last 10 commits" >> "$GITHUB_OUTPUT"
           fi
           {
             echo "log<<CHANGELOG_EOF"
-            git log "$RANGE" --no-merges --pretty='%h %s' | head -15
+            git log "$RANGE" --no-merges --pretty='%h %s' | sed -n '1,15p'
             echo "CHANGELOG_EOF"
           } >> "$GITHUB_OUTPUT"
+
+      # Every successful APK gets an immutable annotated tag pushed to origin.
+      # It is created after the APK is staged so its checksum can be recorded,
+      # and before delivery so an APK is never published without provenance.
+      # Non-force push: the remote rejects a tag that already exists, so this
+      # can never move one.
+      - name: Push immutable dev git tag
+        env:
+          TAG_NAME: ${{ steps.version.outputs.tag_name }}
+          REUSED_TAG: ${{ steps.version.outputs.reused_tag }}
+          BASE_TAG: ${{ steps.version.outputs.base_tag }}
+          SHORT_SHA: ${{ steps.version.outputs.short_sha }}
+          SUBJECT: ${{ steps.context.outputs.subject }}
+          AUTHOR: ${{ steps.context.outputs.author }}
+          CHANGELOG: ${{ steps.context.outputs.log }}
+          RANGE_LABEL: ${{ steps.context.outputs.range_label }}
+          APK_PATH: ${{ steps.apk.outputs.path }}
+          APK_SHA256: ${{ steps.apk.outputs.sha256 }}
+          APK_SIZE_MB: ${{ steps.apk.outputs.size_mb }}
+        run: |
+          if [ "$REUSED_TAG" = "true" ]; then
+            echo "Tag $TAG_NAME is already attached to this commit — leaving it untouched"
+            exit 0
+          fi
+
+          git config --global user.email "actions@github.com"
+          git config --global user.name "GitHub Actions"
+
+          git tag -a "$TAG_NAME" -F - <<TAG_EOF
+          Latch dev build $TAG_NAME
+
+          Origin
+            Commit: $GITHUB_SHA
+            Subject: $SUBJECT
+            Author: $AUTHOR
+            Branch: $GITHUB_REF_NAME
+            Workflow run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+            Base release: ${BASE_TAG:-none}
+
+          Contents
+            Package: dev.walidahdouf.latch.dev
+            APK: $(basename "$APK_PATH")
+            Size: ${APK_SIZE_MB} MB
+            APK SHA-256: $APK_SHA256
+            Changes ($RANGE_LABEL):
+          $(printf '%s\n' "$CHANGELOG" | sed 's/^/    /')
+          TAG_EOF
+          git push origin "refs/tags/$TAG_NAME"
+          echo "Pushed immutable dev tag $TAG_NAME"
 
       # Caption is HTML parse mode, so every interpolated value is escaped with
       # jq's @html before it reaches the request — a commit subject containing
