@@ -41,6 +41,7 @@ class _EncryptProgressScreenState extends State<EncryptProgressScreen> {
   StreamSubscription<double>? _sub;
   bool _cancelled = false;
   final _results = <BatchResult>[];
+  final _verified = <String>{};
   int _doneCount = 0;
   bool _reported = false;
   bool _jobStarted = false;
@@ -134,6 +135,7 @@ class _EncryptProgressScreenState extends State<EncryptProgressScreen> {
           widget.files,
           widget.passphrase,
           deleteOriginals: widget.deleteOriginals,
+          verifyDelete: widget.deleteOriginals,
           outputDir: plan.outputDir,
           keyIdHex: widget.keyIdHex,
           deviceKey: deviceKey,
@@ -147,6 +149,9 @@ class _EncryptProgressScreenState extends State<EncryptProgressScreen> {
               ),
             );
             _doneCount++;
+          },
+          onFileVerified: (path, verified, _) {
+            if (verified) _verified.add(path);
           },
         ).listen(
           (prog) {
@@ -203,7 +208,7 @@ class _EncryptProgressScreenState extends State<EncryptProgressScreen> {
         return;
       }
       // Delete originals only after the locked copies are safely in place.
-      await _deleteRealOriginals();
+      await _deleteRealOriginals(outputs);
       _stopJob(
         finishedTitle: 'Locking finished',
         finishedText: bad == 0
@@ -225,12 +230,22 @@ class _EncryptProgressScreenState extends State<EncryptProgressScreen> {
 
   /// "Delete originals after": the worker only removed the picker's cache
   /// copies — delete the REAL documents behind them too (Android SAF).
-  /// Failures are surfaced, not silent: the user chose deletion for a reason.
-  Future<void> _deleteRealOriginals() async {
+  /// Only verified inputs whose container actually landed are touched;
+  /// failures are surfaced, not silent: the user chose deletion for a reason.
+  Future<void> _deleteRealOriginals(List<RelocatedOutput> outputs) async {
     if (!widget.deleteOriginals) return;
+    final landed = {
+      for (final o in outputs)
+        if (!o.failed && !o.keptInCache && o.sourcePath != null) o.sourcePath!,
+    };
     var failed = 0;
-    for (final r in _results.where((r) => r.ok)) {
-      if (!SafBridge.canWriteBack(r.path)) continue;
+    for (final r in _results) {
+      if (!r.ok ||
+          !_verified.contains(r.path) ||
+          !landed.contains(r.path) ||
+          !SafBridge.canWriteBack(r.path)) {
+        continue;
+      }
       try {
         await SafBridge.deleteDocument(r.path);
       } catch (_) {

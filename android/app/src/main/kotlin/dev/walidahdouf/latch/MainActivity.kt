@@ -171,13 +171,13 @@ class MainActivity : FlutterFragmentActivity() {
                                         out.fd.sync()
                                     }
                                 }
-                                DocumentsContract.deleteDocument(contentResolver, uri)
+                                deleteDocumentOrThrow(uri)
                                 runOnUiThread { result.success(null) }
                             }
                             // Delete the real document (encrypt's delete-originals).
                             "delete" -> {
                                 val uri = Uri.parse(call.argument<String>("uri")!!)
-                                DocumentsContract.deleteDocument(contentResolver, uri)
+                                deleteDocumentOrThrow(uri)
                                 runOnUiThread { result.success(null) }
                             }
                             // Best-effort content URI → filesystem path, so outputs
@@ -730,6 +730,15 @@ class MainActivity : FlutterFragmentActivity() {
             null, null, null,
         )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }.getOrNull()
+
+    // DocumentsContract.deleteDocument swallows provider failures and returns
+    // false; surface that so Dart does not report an original as removed when
+    // the document is still there.
+    private fun deleteDocumentOrThrow(uri: Uri) {
+        if (!DocumentsContract.deleteDocument(contentResolver, uri)) {
+            throw IllegalStateException("deleteDocument failed for $uri")
+        }
+    }
 
     // Hand a folder grant back to the platform.
     //
